@@ -9,13 +9,13 @@
 import { sanitizeErrorMessage } from "@omniroute/open-sse/utils/error.ts";
 import type { EmbeddingResult, EmbeddingError } from "./types";
 
-const TRANSFORMERS_MODEL =
-  process.env.MEMORY_TRANSFORMERS_MODEL || "Xenova/all-MiniLM-L6-v2";
+const TRANSFORMERS_MODEL = process.env.MEMORY_TRANSFORMERS_MODEL || "Xenova/all-MiniLM-L6-v2";
 
 // Singleton pipeline, initialized once
 type PipelineFn = (text: string | string[], options?: Record<string, unknown>) => Promise<unknown>;
 let _pipeline: PipelineFn | null = null;
 let _pipelineLoading: Promise<PipelineFn> | null = null;
+const TRANSFORMERS_PACKAGE = ["@huggingface", "transformers"].join("/");
 
 /** For testing: inject a mock pipeline factory. */
 export function _injectPipeline(fn: PipelineFn | null): void {
@@ -28,9 +28,15 @@ async function getOrLoadPipeline(): Promise<PipelineFn> {
   if (_pipelineLoading) return _pipelineLoading;
 
   _pipelineLoading = (async (): Promise<PipelineFn> => {
-    // Lazy import — never at module level (D8, D25)
-    const transformers = await import("@huggingface/transformers");
-    const { pipeline } = transformers as { pipeline: (task: string, model: string, opts?: Record<string, unknown>) => Promise<PipelineFn> };
+    // Lazy runtime import: keep optional dependency invisible to Turbopack unless this path is used.
+    const transformers = await import(TRANSFORMERS_PACKAGE);
+    const { pipeline } = transformers as {
+      pipeline: (
+        task: string,
+        model: string,
+        opts?: Record<string, unknown>
+      ) => Promise<PipelineFn>;
+    };
     const pipe = await pipeline("feature-extraction", TRANSFORMERS_MODEL, { dtype: "q8" });
     _pipeline = pipe;
     _pipelineLoading = null;
